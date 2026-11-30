@@ -38,9 +38,18 @@ describe('Session restoration after returning to a page', () => {
     fetchMock.mockImplementation((url) => Promise.resolve(url === '/api/auth/me' ? json(person) : json({}, 404)))
     const view = render(<App />)
     await screen.findByRole('heading', { name: 'Welcome, Alice.' })
+    // The heading can commit before passive effects and the profile read settle.
+    await screen.findByRole('radiogroup', { name: 'Weight goal' })
     return view
   }
   function checks() { return fetchMock.mock.calls.filter(([url]) => url === '/api/auth/me') }
+  function pendingCheck() {
+    let finish!: (value: Response) => void
+    const waiting = new Promise<Response>((resolve) => { finish = resolve })
+    const fallback = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((url, options) => url === '/api/auth/me' ? waiting : fallback(url, options))
+    return finish
+  }
 
   it.each(['focus', 'pageshow', 'visibilitychange'])('returns to login after expiry on %s', async (event) => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
@@ -72,8 +81,7 @@ describe('Session restoration after returning to a page', () => {
     await restored()
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
     expect(checks()).toHaveLength(1)
-    let finish!: (value: Response) => void
-    fetchMock.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    const finish = pendingCheck()
     visibility.mockReturnValue('visible')
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'))
@@ -98,8 +106,7 @@ describe('Session restoration after returning to a page', () => {
   it('aborts pending checks and removes listeners when leaving the account', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     const view = await restored()
-    let finish!: (value: Response) => void
-    fetchMock.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    const finish = pendingCheck()
     await act(async () => { window.dispatchEvent(new Event('focus')) })
     await waitFor(() => expect(checks()).toHaveLength(2))
     const signal = checks()[1][1]?.signal
