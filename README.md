@@ -185,7 +185,14 @@ Usernames use 3–64 ASCII letters or numbers and are case-sensitive. Passwords
 use 8–128 characters; spaces and symbols are accepted. Passwords are hashed
 with Argon2id. Registration also signs the new user in.
 
-Login sessions last up to seven days and are carried in an HttpOnly cookie.
+Login sessions expire 24 hours after registration or login and are carried in an
+HttpOnly cookie. This is an absolute lifetime: restoring or using a session
+does not extend it. The server applies the same limit to older seven-day
+sessions using their existing creation timestamp, so those older than 24 hours
+require a fresh login after deployment. No database migration is needed.
+The browser rechecks the session when a page is restored or brought into view;
+temporary connection failures preserve the current view until a confirmed
+expiry. There is no background polling to keep sleeping services awake.
 Only a hash of each random session token is stored in PostgreSQL. Logout
 revokes the current session on the server. Expired sessions for an account are
 removed when that account signs in again.
@@ -256,7 +263,9 @@ readable after their deadlines pass.
 Activity descriptions are trimmed and must contain 1–2,000 characters. Input
 limits are 50–300 cm for height, 20–500 kg for weights, 0–21 gym sessions per
 week, and 0–100,000 steps per day. Age, gym frequency, and steps must be whole
-numbers. These bounds check input shape; calorie targets and whether a goal's
+numbers. Height and weight fields accept either `75.5` or `75,5`, including
+partial decimal input on iPhone, and send normalized JSON numbers to the API.
+These bounds check input shape; calorie targets and whether a goal's
 timeline fits the automatic planner's limits are checked when creating a plan.
 
 After signing in, new accounts see a responsive onboarding wizard: goal, body
@@ -609,7 +618,8 @@ connection locally with your existing private Groq key.
 After estimating a food, choose **Servings to log** and **Add to diary**. One
 serving logs the complete description; 0.5 logs half and 2 logs twice that
 amount. Multiple foods described in one estimate remain one combined entry.
-**Add again** deliberately creates a separate entry using the same estimate.
+Each confirmed save resets the food form. Enter and estimate a food again to
+create a separate entry; the backend can reuse a matching cached estimate.
 
 The dashboard shows consumed calories, progress against the current daily
 calorie target, calories remaining (or above target), and protein,
@@ -632,6 +642,10 @@ Changing just servings or date reuses the existing estimate and spends no AI
 quota. Each entry retains the estimate's serving and cooking notes.
 **Delete entry** removes it from the day's totals. Refreshing or signing back
 in restores the saved diary; drafts are kept only in memory.
+After a confirmed **Add to diary**, the food description and estimate are cleared
+and focus returns to the empty description for the next food. Failed or uncertain
+saves preserve the original description and retry identity. If another page is
+open, a late successful save clears the old food draft without moving focus.
 
 Historical entries are compared with the **current valid plan**. This version
 does not store historical target snapshots. A changed profile or expired plan
@@ -727,7 +741,7 @@ The test server applies the existing migrations. It forces local connection
 URLs and verifies that the resulting database host is loopback. It uses the
 existing local password and other Docker settings from the root configuration.
 
-The suite contains 18 scenarios in each of three browser projects:
+The suite contains 22 scenarios in each of three browser projects:
 
 | Project | Engine and viewport |
 | --- | --- |

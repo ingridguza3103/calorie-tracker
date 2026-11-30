@@ -65,4 +65,4 @@ def load_web_settings(values: Mapping[str, str]) -> tuple[frozenset[str], bool]:
 
 ALLOWED_ORIGINS, SESSION_COOKIE_SECURE = load_web_settings(os.environ)
 SESSION_COOKIE_NAME = "calorie_session"
-SESSION_LIFETIME_SECONDS = 7 * 24 * 60 * 60
+SESSION_LIFETIME_SECONDS = 24 * 60 * 60

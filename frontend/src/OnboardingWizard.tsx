@@ -64,10 +64,15 @@ function initialDraft(profile: Profile | null): Draft {
   }
 }
 
+function measurement(value: string): number {
+  const text = value.trim()
+  return /^\d+(?:[.,]\d+)?$/.test(text) ? Number(text.replace(',', '.')) : Number.NaN
+}
+
 function validateDetails(draft: Draft): Errors {
   const errors: Errors = {}
   for (const field of bodyFields) {
-    const value = Number(draft[field.key])
+    const value = field.whole ? Number(draft[field.key]) : measurement(draft[field.key])
     if (
       draft[field.key].trim() === '' ||
       !Number.isFinite(value) ||
@@ -89,8 +94,8 @@ function validateDetails(draft: Draft): Errors {
 
 function validateTarget(draft: Draft): Errors {
   const errors: Errors = {}
-  const target = Number(draft.target_weight_kg)
-  const current = Number(draft.current_weight_kg)
+  const target = measurement(draft.target_weight_kg)
+  const current = measurement(draft.current_weight_kg)
   if (
     draft.target_weight_kg.trim() === '' ||
     !Number.isFinite(target) ||
@@ -191,14 +196,14 @@ export function OnboardingWizard({
     onSave({
       goal: draft.goal as Goal,
       age: Number(draft.age),
-      height_cm: Number(draft.height_cm),
-      current_weight_kg: Number(draft.current_weight_kg),
+      height_cm: measurement(draft.height_cm),
+      current_weight_kg: measurement(draft.current_weight_kg),
       gender: draft.gender as Gender,
       activity_description: draft.activity_description.trim(),
       gym_sessions_per_week: Number(draft.gym_sessions_per_week),
       steps_per_day: Number(draft.steps_per_day),
       target_weight_kg:
-        draft.goal === 'maintain' ? null : Number(draft.target_weight_kg),
+        draft.goal === 'maintain' ? null : measurement(draft.target_weight_kg),
       target_date: draft.goal === 'maintain' ? null : draft.target_date,
     })
   }
@@ -210,7 +215,7 @@ export function OnboardingWizard({
         <input
           id={field.key}
           name={field.key}
-          type="number"
+          type={field.whole ? 'number' : 'text'}
           required
           min={field.min}
           max={field.max}
@@ -363,7 +368,7 @@ export function OnboardingWizard({
                 <input
                   id="target_weight_kg"
                   name="target_weight_kg"
-                  type="number"
+                  type="text"
                   inputMode="decimal"
                   min={20}
                   max={500}

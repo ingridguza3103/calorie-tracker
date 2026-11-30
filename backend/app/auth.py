@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from pwdlib import PasswordHash
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -68,7 +68,10 @@ def begin_session(user: User, request: Request, response: Response, db: Session)
     db.execute(
         delete(AuthSession).where(
             AuthSession.user_id == user.id,
-            AuthSession.expires_at <= now,
+            or_(
+                AuthSession.expires_at <= now,
+                AuthSession.created_at <= now - timedelta(seconds=config.SESSION_LIFETIME_SECONDS),
+            ),
         )
     )
     token = secrets.token_urlsafe(32)
@@ -76,6 +79,7 @@ def begin_session(user: User, request: Request, response: Response, db: Session)
         AuthSession(
             token_hash=hash_token(token),
             user_id=user.id,
+            created_at=now,
             expires_at=now + timedelta(seconds=config.SESSION_LIFETIME_SECONDS),
         )
     )
@@ -94,12 +98,15 @@ def begin_session(user: User, request: Request, response: Response, db: Session)
 def get_current_user(request: Request, db: DbSession) -> User:
     token = request.cookies.get(config.SESSION_COOKIE_NAME)
     if token:
+        now = datetime.now(UTC)
         user = db.scalar(
             select(User)
             .join(AuthSession, AuthSession.user_id == User.id)
             .where(
                 AuthSession.token_hash == hash_token(token),
-                AuthSession.expires_at > datetime.now(UTC),
+                AuthSession.expires_at > now,
+                # Apply the current absolute limit to older seven-day sessions too.
+                AuthSession.created_at > now - timedelta(seconds=config.SESSION_LIFETIME_SECONDS),
             )
         )
         if user is not None:

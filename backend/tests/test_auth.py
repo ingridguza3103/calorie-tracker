@@ -35,9 +35,10 @@ def test_register_hashes_password_and_restores_session(
     assert stored is not None
     assert stored.token_hash != token
     assert stored.expires_at > datetime.now(UTC)
+    assert stored.expires_at - stored.created_at == timedelta(hours=24)
     cookie = response.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=lax" in cookie
-    assert "max-age=604800" in cookie
+    assert "max-age=86400" in cookie
     assert client.get("/api/auth/me").json() == response.json()
 
 
@@ -141,6 +142,58 @@ def test_login_rotates_the_existing_cookie(
     assert client.cookies.get(config.SESSION_COOKIE_NAME) != previous
     assert previous is not None
     assert db_session.get(AuthSession, auth.hash_token(previous)) is None
+
+
+@pytest.mark.parametrize("age_seconds,expected", [(86399, 200), (86400, 401), (86401, 401)])
+def test_absolute_expiry_also_applies_to_legacy_seven_day_sessions(
+    client: TestClient, details: dict[str, str], db_session: Session,
+    monkeypatch: pytest.MonkeyPatch, age_seconds: int, expected: int,
+) -> None:
+    client.post("/api/auth/register", json=details)
+    token = client.cookies.get(config.SESSION_COOKIE_NAME)
+    stored = db_session.get(AuthSession, auth.hash_token(token))
+    now = datetime.now(UTC)
+    stored.created_at = now - timedelta(seconds=age_seconds)
+    stored.expires_at = now + timedelta(days=6)
+    db_session.commit()
+
+    class Clock:
+        @staticmethod
+        def now(tz):
+            return now
+
+    monkeypatch.setattr(auth, "datetime", Clock)
+    assert client.get("/api/auth/me").status_code == expected
+    if expected == 401:
+        assert client.get("/api/profile").status_code == 401
+        assert client.get("/api/diary?date=2026-11-30").status_code == 401
+
+
+def test_restoring_a_session_does_not_extend_its_absolute_expiry(
+    client: TestClient, details: dict[str, str], db_session: Session,
+) -> None:
+    client.post("/api/auth/register", json=details)
+    token = client.cookies.get(config.SESSION_COOKIE_NAME)
+    stored = db_session.get(AuthSession, auth.hash_token(token))
+    expiry = stored.expires_at
+    for _ in range(2):
+        response = client.get("/api/auth/me")
+        assert response.status_code == 200 and "set-cookie" not in response.headers
+    db_session.refresh(stored)
+    assert stored.expires_at == expiry
+
+
+def test_login_cleans_up_legacy_sessions_older_than_the_new_limit(
+    client: TestClient, details: dict[str, str], db_session: Session,
+) -> None:
+    response = client.post("/api/auth/register", json=details)
+    legacy = auth.hash_token(secrets.token_urlsafe(32))
+    now = datetime.now(UTC)
+    db_session.add(AuthSession(token_hash=legacy, user_id=response.json()["id"],
+        created_at=now - timedelta(days=2), expires_at=now + timedelta(days=5)))
+    db_session.commit()
+    assert client.post("/api/auth/login", json=details).status_code == 200
+    assert db_session.get(AuthSession, legacy) is None
 
 
 def test_tampered_cookie_is_rejected(client: TestClient) -> None:

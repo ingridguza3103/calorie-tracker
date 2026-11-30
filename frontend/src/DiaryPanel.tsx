@@ -50,7 +50,6 @@ function AddToDiary({ estimate, date, onSaved, onLock, onSessionExpired }: AddPr
   const [servings, setServings] = useState('1')
   const [intent, setIntent] = useState<NewEntry | null>(null)
   const [busy, setBusy] = useState(false)
-  const [added, setAdded] = useState(false)
   const [error, setError] = useState('')
   const active = useRef<AbortController | null>(null)
   const amount = useRef<HTMLInputElement>(null)
@@ -74,7 +73,6 @@ function AddToDiary({ estimate, date, onSaved, onLock, onSessionExpired }: AddPr
       await createDiaryEntry(data, controller.signal)
       if (controller.signal.aborted) return
       setIntent(null)
-      setAdded(true)
       onLock(false)
       onSaved()
     } catch (failure) {
@@ -93,10 +91,7 @@ function AddToDiary({ estimate, date, onSaved, onLock, onSessionExpired }: AddPr
   }
   return (
     <div className="diary-add">
-      {added ? <div role="status">
-        <p>Added to {formatDay(date)}.</p>
-        <button type="button" className="button-secondary" onClick={() => { setAdded(false); setError('') }}>Add again</button>
-      </div> : <form noValidate onSubmit={(event) => { event.preventDefault(); void save() }}>
+      <form noValidate onSubmit={(event) => { event.preventDefault(); void save() }}>
         <div className="profile-field">
           <label htmlFor="diary-servings">Servings to log</label>
           <input id="diary-servings" ref={amount} type="number" inputMode="decimal" min="0.01" max="20" step="0.01"
@@ -107,7 +102,7 @@ function AddToDiary({ estimate, date, onSaved, onLock, onSessionExpired }: AddPr
         <button type="submit" className="button-primary" disabled={busy}>
           {busy ? 'Saving entry…' : intent ? 'Retry same save' : 'Add to diary'}
         </button>
-      </form>}
+      </form>
       {error && <p role="alert" className="form-error">{error}</p>}
       {intent && !busy && <p className="profile-help">The save could have reached the server. Retry it to check without adding a duplicate.</p>}
     </div>
@@ -271,8 +266,8 @@ function DiaryContent({ date, today, onSelect, onToday, revision, onSessionExpir
         {day && <DiaryProgress day={day} onPlanRequested={onPlanRequested} />}
       </div>
       <div className="diary-logging-grid">
-      <FoodPanel key={date} onSessionExpired={onSessionExpired} locked={locked} visible={visible} renderActions={(estimate) => (
-        <AddToDiary key={estimate.id} estimate={estimate} date={date} onSaved={refresh} onLock={setLocked} onSessionExpired={onSessionExpired} />
+      <FoodPanel key={date} onSessionExpired={onSessionExpired} locked={locked} visible={visible} renderActions={(estimate, onAdded) => (
+        <AddToDiary key={estimate.id} estimate={estimate} date={date} onSaved={() => { refresh(); onAdded() }} onLock={setLocked} onSessionExpired={onSessionExpired} />
       )} />
       <section className="profile-card diary-entries-card" aria-labelledby="diary-entries-heading" aria-busy={loading}>
         <div className="diary-heading"><h2 id="diary-entries-heading">Food diary.</h2>
