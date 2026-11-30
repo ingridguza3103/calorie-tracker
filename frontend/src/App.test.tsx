@@ -1,5 +1,5 @@
 import { stubApiFetch } from './test/mockApiFetch'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -31,6 +31,86 @@ beforeEach(() => {
   fetchMock.mockReset().mockImplementation((input) => Promise.resolve(json({}, input === '/api/profile' ? 404 : 401)))
   stubApiFetch(fetchMock)
   vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }))
+})
+
+describe('Session restoration after returning to a page', () => {
+  async function restored() {
+    fetchMock.mockImplementation((url) => Promise.resolve(url === '/api/auth/me' ? json(person) : json({}, 404)))
+    const view = render(<App />)
+    await screen.findByRole('heading', { name: 'Welcome, Alice.' })
+    return view
+  }
+  function checks() { return fetchMock.mock.calls.filter(([url]) => url === '/api/auth/me') }
+
+  it.each(['focus', 'pageshow', 'visibilitychange'])('returns to login after expiry on %s', async (event) => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    await restored()
+    fetchMock.mockResolvedValue(json({}, 401))
+    await act(async () => { (event === 'visibilitychange' ? document : window).dispatchEvent(new Event(event)) })
+    expect(await screen.findByRole('heading', { name: 'Welcome back.' })).toBeInTheDocument()
+  })
+
+  it('keeps a valid session and drafts when returning to the page', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    await restored()
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    await waitFor(() => expect(checks()).toHaveLength(2))
+    expect(screen.getByRole('heading', { name: 'Welcome, Alice.' })).toBeInTheDocument()
+  })
+
+  it('requires login if another account has replaced the session cookie', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    await restored()
+    fetchMock.mockResolvedValue(json({ id: 2, username: 'Bob' }))
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    await screen.findByRole('heading', { name: 'Welcome back.' })
+    expect(screen.queryByText('Welcome, Bob.')).not.toBeInTheDocument()
+  })
+
+  it('does not contact the server while hidden or duplicate an in-flight check', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await restored()
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(checks()).toHaveLength(1)
+    let finish!: (value: Response) => void
+    fetchMock.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    visibility.mockReturnValue('visible')
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('focus'))
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(checks()).toHaveLength(2)
+    await act(async () => { finish(json(person)) })
+  })
+
+  it('preserves the account after a failed check and allows a later retry', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    await restored()
+    fetchMock.mockResolvedValue(json({}, 403))
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    expect(screen.getByRole('heading', { name: 'Welcome, Alice.' })).toBeInTheDocument()
+    fetchMock.mockResolvedValue(json({}, 401))
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    await screen.findByRole('heading', { name: 'Welcome back.' })
+  })
+
+  it('aborts pending checks and removes listeners when leaving the account', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const view = await restored()
+    let finish!: (value: Response) => void
+    fetchMock.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    await waitFor(() => expect(checks()).toHaveLength(2))
+    const signal = checks()[1][1]?.signal
+    view.unmount()
+    expect(signal?.aborted).toBe(true)
+    await act(async () => {
+      finish(json({}, 401))
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(checks()).toHaveLength(2)
+  })
 })
 
 describe('Accounts', () => {

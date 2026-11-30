@@ -113,7 +113,7 @@ it('allows diary logging without a calorie plan', async () => {
   await userEvent.setup().click(screen.getByRole('button', { name: 'Add to diary' }))
   await screen.findByRole('button', { name: 'Edit entry' })
 })
-it('saves the selected serving amount, refreshes totals, and deliberately adds the same food twice', async () => {
+it('clears and focuses the food description after saving, and accepts a fresh second entry', async () => {
   panel()
   await ready()
   await estimate()
@@ -123,12 +123,45 @@ it('saves the selected serving amount, refreshes totals, and deliberately adds t
   await screen.findByRole('button', { name: 'Edit entry' })
   expect(JSON.parse(String(posts()[0][1]?.body))).toMatchObject({ entry_date: date, servings: 2, food_estimate_id: 1 })
   expect(screen.getByText('190 kcal')).toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Add again' }))
+  expect(screen.getByLabelText('Food description')).toHaveValue('')
+  expect(screen.getByLabelText('Food description')).toHaveFocus()
+  expect(screen.queryByRole('region', { name: 'Medium apple' })).not.toBeInTheDocument()
+  expect(screen.getByText('Added to your diary. Ready for the next food.')).toBeInTheDocument()
+  await estimate()
   await user.click(screen.getByRole('button', { name: 'Add to diary' }))
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'Edit entry' })).toHaveLength(2))
   expect(JSON.parse(String(posts()[0][1]?.body)).id).not.toBe(JSON.parse(String(posts()[1][1]?.body)).id)
-  expect(aiCalls()).toHaveLength(1)
+  expect(aiCalls()).toHaveLength(2)
 })
+it('clears a confirmed save on a hidden diary page without stealing focus from another page', async () => {
+  const waiting = pending<Response>()
+  const original = fetchMock.getMockImplementation()!
+  let reply!: Response
+  fetchMock.mockImplementation(async (url, options) => {
+    const response = await original(url, options)
+    if (url === '/api/diary/entries') {
+      reply = response
+      return waiting.promise
+    }
+    return response
+  })
+  function view(visible: boolean) {
+    return <><button type="button">Another page</button><DiaryWorkspace revision={0}
+      visible={visible} onSessionExpired={onSessionExpired} /></>
+  }
+  const rendered = render(view(true))
+  await ready()
+  await estimate()
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Add to diary' }))
+  rendered.rerender(view(false))
+  screen.getByRole('button', { name: 'Another page' }).focus()
+  await act(async () => { waiting.finish(reply) })
+  expect(screen.getByRole('button', { name: 'Another page' })).toHaveFocus()
+  expect(screen.getByLabelText('Food description')).toHaveValue('')
+  rendered.rerender(view(true))
+  expect(screen.getByLabelText('Food description')).toHaveFocus()
+})
+
 it.each(['0', '21', '0.001', ''])('rejects servings %s before any save', async (value) => {
   panel()
   await ready()
@@ -158,11 +191,13 @@ it('retries an uncertain save with the identical UUID and payload while locking 
   await screen.findByRole('button', { name: 'Retry same save' })
   expect(screen.getByLabelText('Servings to log')).toBeDisabled()
   expect(screen.getByLabelText('Food description')).toBeDisabled()
+  expect(screen.getByLabelText('Food description')).toHaveValue('apple')
   await user.click(screen.getByRole('button', { name: 'Retry same save' }))
   await screen.findByRole('button', { name: 'Edit entry' })
   expect(posts()[0][1]?.body).toBe(posts()[1][1]?.body)
   expect(entries).toHaveLength(1)
   expect(screen.getByLabelText('Food description')).toBeEnabled()
+  expect(screen.getByLabelText('Food description')).toHaveValue('')
 })
 it('retains an ambiguous HTTP 500 save for retry', async () => {
   const original = fetchMock.getMockImplementation()!
@@ -173,6 +208,7 @@ it('retains an ambiguous HTTP 500 save for retry', async () => {
   await userEvent.setup().click(screen.getByRole('button', { name: 'Add to diary' }))
   expect(await screen.findByRole('button', { name: 'Retry same save' })).toBeEnabled()
   expect(posts()).toHaveLength(1)
+  expect(screen.getByLabelText('Food description')).toHaveValue('apple')
 })
 it.each([403, 409, 422])('unlocks the add form after a definite HTTP %s rejection', async (status) => {
   const original = fetchMock.getMockImplementation()!
@@ -184,6 +220,7 @@ it.each([403, 409, 422])('unlocks the add form after a definite HTTP %s rejectio
   await screen.findByRole('alert')
   expect(screen.getByLabelText('Servings to log')).toBeEnabled()
   expect(screen.getByLabelText('Food description')).toBeEnabled()
+  expect(screen.getByLabelText('Food description')).toHaveValue('apple')
 })
 it('expires the session on a failed add', async () => {
   const original = fetchMock.getMockImplementation()!

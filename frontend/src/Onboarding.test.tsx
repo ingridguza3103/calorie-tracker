@@ -103,6 +103,45 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }))
 })
 
+describe('Decimal measurements', () => {
+  it.each(['.', ','])('accepts %s separators without losing partially typed current or target weights', async (separator) => {
+    const user = await start('gain')
+    await fillDetails(user)
+    const height = screen.getByLabelText('Height (cm)')
+    const current = screen.getByLabelText('Current weight (kg)')
+    for (const field of [height, current]) {
+      expect(field).toHaveAttribute('type', 'text')
+      expect(field).toHaveAttribute('inputmode', 'decimal')
+    }
+    await user.clear(height)
+    await user.type(height, '168' + separator + '5')
+    await user.clear(current)
+    await user.type(current, '75' + separator)
+    expect(current).toHaveValue('75' + separator)
+    await user.type(current, '5')
+    await user.click(screen.getByRole('button', { name: /continue/i }))
+    const target = screen.getByLabelText('Target weight (kg)')
+    expect(target).toHaveAttribute('type', 'text')
+    expect(target).toHaveAttribute('inputmode', 'decimal')
+    await user.type(target, '77' + separator)
+    expect(target).toHaveValue('77' + separator)
+    await user.type(target, '5')
+    fireEvent.change(screen.getByLabelText('Target date'), { target: { value: futureDate() } })
+    await user.click(screen.getByRole('button', { name: 'Save profile' }))
+    await screen.findByRole('button', { name: 'Create my plan' })
+    expect(saved).toMatchObject({ height_cm: 168.5, current_weight_kg: 75.5, target_weight_kg: 77.5 })
+  })
+
+  it.each(['75..5', '75,5.2', '1e2', '0x4b', 'Infinity', ''])('rejects invalid weight %j before saving', async (value) => {
+    const user = await start()
+    await fillDetails(user)
+    fireEvent.change(screen.getByLabelText('Current weight (kg)'), { target: { value } })
+    await user.click(screen.getByRole('button', { name: 'Save profile' }))
+    expect(screen.getByLabelText('Current weight (kg)')).toHaveAttribute('aria-invalid', 'true')
+    expect(profileCalls()).toHaveLength(0)
+  })
+})
+
 describe('Onboarding', () => {
   it('opens the saved goal editor from a rejected calorie plan', async () => {
     saved = { ...stored, goal: 'lose', target_weight_kg: 70, target_date: futureDate(7) }
@@ -121,7 +160,7 @@ describe('Onboarding', () => {
     await user.click(await screen.findByRole('button', { name: 'Create my plan' }))
     await user.click(await screen.findByRole('button', { name: 'Adjust goal' }))
     expect(screen.getByRole('heading', { name: 'Where would you like to get?' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Target weight (kg)')).toHaveValue(70)
+    expect(screen.getByLabelText('Target weight (kg)')).toHaveValue('70')
     fireEvent.change(screen.getByLabelText('Target date'), { target: { value: futureDate(150) } })
     await user.click(screen.getByRole('button', { name: /save profile/i }))
     expect(await screen.findByRole('button', { name: 'Create my plan' })).toBeEnabled()
@@ -216,7 +255,7 @@ describe('Onboarding', () => {
       target: { value: futureDate() },
     })
     await user.click(screen.getByRole('button', { name: 'Back' }))
-    expect(screen.getByLabelText('Height (cm)')).toHaveValue(168.5)
+    expect(screen.getByLabelText('Height (cm)')).toHaveValue('168.5')
     await user.click(screen.getByRole('button', { name: 'Back' }))
     await user.click(screen.getByRole('radio', { name: /^Maintain weight/ }))
     await user.click(screen.getByRole('button', { name: /continue/i }))
@@ -344,7 +383,7 @@ describe('Onboarding', () => {
     )
     await user.click(screen.getByRole('button', { name: /continue/i }))
     await user.click(screen.getByRole('button', { name: /continue/i }))
-    expect(screen.getByLabelText('Target weight (kg)')).toHaveValue(70)
+    expect(screen.getByLabelText('Target weight (kg)')).toHaveValue('70')
     expect(screen.getByLabelText('Target date')).toHaveValue('2020-01-01')
     await user.click(screen.getByRole('button', { name: /save profile/i }))
     expect(

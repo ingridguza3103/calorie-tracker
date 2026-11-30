@@ -55,23 +55,33 @@ export function FoodPanel({ onSessionExpired, locked = false, renderActions, vis
   onSessionExpired: () => void
   locked?: boolean
   visible?: boolean
-  renderActions?: (estimate: FoodEstimate) => ReactNode
+  renderActions?: (estimate: FoodEstimate, onAdded: () => void) => ReactNode
 }>) {
   const [description, setDescription] = useState('')
   const [result, setResult] = useState<FoodEstimate | null>(null)
   const [error, setError] = useState('')
   const [invalid, setInvalid] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [added, setAdded] = useState(false)
   const controller = useRef<AbortController | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => () => { controller.current?.abort() }, [])
+  useEffect(() => {
+    if (added && visible && !locked) input.current?.focus()
+  }, [added, visible, locked])
 
   function change(value: string) {
+    setAdded(false)
     setDescription(value)
     setResult(null)
     setError('')
     setInvalid(false)
+  }
+
+  function readyForNextFood() {
+    change('')
+    setAdded(true)
   }
 
   async function submit() {
@@ -127,10 +137,11 @@ export function FoodPanel({ onSessionExpired, locked = false, renderActions, vis
         </fieldset>
       </form>
       <p className="profile-help">Your food description is sent to our AI provider when you request an estimate.</p>
+      {added && <p role="status">Added to your diary. Ready for the next food.</p>}
       {busy && <><p role="status">Estimating your food…</p><ConnectionNotice /></>}
       {error && <p role="alert" className="form-error">{error}</p>}
       {result && <FoodResult estimate={result} visible={visible} />}
-      {result && renderActions?.(result)}
+      {result && renderActions?.(result, readyForNextFood)}
     </section>
   )
 }

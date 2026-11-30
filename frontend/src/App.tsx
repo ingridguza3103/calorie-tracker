@@ -5,6 +5,7 @@ import type { User } from './api'
 import { PageFrame } from './PageFrame'
 import { ProfilePanel } from './ProfilePanel'
 import { ConnectionNotice } from './ConnectionNotice'
+import { useSessionRecheck } from './useSessionRecheck'
 
 type AccountState =
   | { status: 'loading' }
@@ -29,6 +30,7 @@ function App() {
     () => setAccount({ status: 'signed-out' }),
     [],
   )
+  useSessionRecheck(account.status === 'signed-in' ? account.user.id : null, sessionExpired)
 
   useEffect(() => {
     const controller = new AbortController()

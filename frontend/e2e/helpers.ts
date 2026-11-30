@@ -57,6 +57,7 @@ export async function addApple(page: Page) {
   await page.getByRole('button', { name: 'Estimate nutrition' }).click()
   await page.getByRole('button', { name: 'Add to diary' }).click()
   await expect(page.getByRole('button', { name: 'Edit entry' })).toBeVisible()
+  await expect(page.getByLabel('Food description', { exact: true })).toHaveValue('')
 }
 export async function expectFitsScreen(page: Page) {
   await expect.poll(() => page.evaluate(() => {
